@@ -171,7 +171,11 @@
   .scorebar .sc-mid .setlbl{font-size:11px;font-weight:800;color:#fff;letter-spacing:1px} .scorebar .sc-mid .sets{font-size:11px;color:#9db8e0}
   .scorebar .sc-sets{display:flex;gap:6px;flex-wrap:wrap;margin-left:14px;border-left:1px solid #2b4a75;padding-left:14px}
   .scorebar .ss{font-size:11px;font-weight:700;color:#c9d7ea;background:#12294a;border-radius:8px;padding:2px 7px} .scorebar .ss.w{color:#bfe9c8} .scorebar .ss.l{color:#f0b7b2}
-  .genpts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 12px}
+  .trajbtns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:10px}
+  .livetip{align-items:flex-start;gap:8px;background:#eef2fb;border:1px solid #d3ddf3;border-left:4px solid var(--teal);border-radius:10px;padding:8px 12px;margin:-4px 0 12px;font-size:13px;color:var(--navy);line-height:1.4}
+  .livetip .lt-ic{font-size:15px}
+  .trajbtns .btn.on{color:#fff}
+  #tj-fav.on{background:#2e8b57;border-color:#2e8b57} #tj-con.on{background:#c8493f;border-color:#c8493f}
   .scorebar .none{font-size:11px;color:#7f97bd}
   .genpts .genlbl{font-size:12px;color:var(--muted);font-weight:600}
   .genpts .btn{color:#fff;font-weight:800}
@@ -326,6 +330,7 @@
     <button class="btn corr" id="pt-fav-del">−1 Nosotras</button>
     <button class="btn corr" id="pt-con-del">−1 Rival</button>
   </div>
+  <div id="livetip" class="livetip" style="display:none"></div>
 
   <details class="pnl rot" open>
     <summary>Rotación y formación (Set actual) — avanza sola con lo que marcas</summary>
@@ -450,14 +455,20 @@
   <div class="card"><div id="insights" class="insights"></div>
     <div style="font-size:11px;color:var(--muted);margin-top:8px">Comentarios generados a partir de tus registros (recepción, ataque, saque, bloqueo, defensa, rotaciones y armado). Son una guía táctica; el ojo del entrenador siempre manda.</div></div>
   <div class="cards">
-    <div class="card"><h4>Puntos por fundamento</h4><canvas id="ch-pts"></canvas></div>
-    <div class="card"><h4>Puntos por set</h4><canvas id="ch-sets"></canvas></div>
+    <div class="card"><h4>De dónde salen nuestros puntos</h4><canvas id="ch-pts"></canvas></div>
+    <div class="card"><h4>Cómo llegan los puntos del rival</h4><canvas id="ch-lose"></canvas></div>
+    <div class="card"><h4>Puntos a favor y en contra por set</h4><canvas id="ch-sets"></canvas></div>
+    <div class="card"><h4>Eficiencia del equipo por fundamento (%)</h4><canvas id="ch-effteam"></canvas></div>
+    <div class="card"><h4>Calidad de recepción</h4><canvas id="ch-recdist"></canvas></div>
+    <div class="card"><h4>Defensa (dig): resultado de las coberturas</h4><canvas id="ch-def"></canvas></div>
     <div class="card"><h4>Errores por fundamento</h4><canvas id="ch-err"></canvas></div>
     <div class="card"><h4>Positividad y eficiencia por jugadora</h4><canvas id="ch-effplayers"></canvas></div>
   </div>
   <div class="sec-title" style="margin-top:26px"><span class="bar"></span><h3>Mapa de cancha, trayectorias y rotaciones</h3></div>
   <div class="cards">
-    <div class="card"><h4>Dónde terminó el punto (verde a favor · rojo en contra)</h4><div id="court-map" style="display:flex;justify-content:center"></div></div>
+    <div class="card"><h4>Dónde terminó el punto — círculos por zona (más grande e intenso = más puntos)</h4>
+      <div class="trajbtns"><button class="btn ghost" id="tj-fav">▸ Trayectorias a favor</button><button class="btn ghost" id="tj-con">▸ Trayectorias en contra</button></div>
+      <div id="court-map" style="display:flex;justify-content:center"></div></div>
     <div class="card"><h4>Puntos a favor y en contra por rotación</h4><canvas id="ch-rot"></canvas></div>
   </div>
   <div class="cards" style="margin-top:14px">
@@ -581,6 +592,8 @@ function renderSetbar(){
   document.getElementById("arm-setlabel").textContent=currentSet==="T"?"Total (elige un set para registrar)":("Set "+currentSet);
 }
 document.getElementById("setbar").addEventListener("click",e=>{const c=e.target.closest(".setchip");if(!c)return;currentSet=c.dataset.set;renderSetbar();render();renderArm();renderRot();renderScore();persist();});
+document.getElementById("tj-fav").addEventListener("click",()=>{trajShow.favor=!trajShow.favor;renderCourt();});
+document.getElementById("tj-con").addEventListener("click",()=>{trajShow.contra=!trajShow.contra;renderCourt();});
 function renderScore(){
   const el=document.getElementById("scoreboard"); if(!el)return;
   const ss=SETS.map(s=>{const ev=pointEvents.filter(e=>e.set===s);return {us:ev.filter(e=>e.result==="favor").length,them:ev.filter(e=>e.result==="contra").length,has:ev.length>0};});
@@ -592,6 +605,7 @@ function renderScore(){
     <div class="sc-mid"><span class="setlbl">${cs?"SET "+cs:"PARTIDO"}</span><span class="sets">Sets ${sU}-${sT}</span></div>
     <div class="sc-side them"><span class="num">${cur.them}</span><span class="lbl">Rival</span></div>
     <div class="sc-sets">${line||'<span class="none">Marca puntos y verás el marcador aquí</span>'}</div>`;
+  if(typeof renderLiveTip==="function")renderLiveTip();
 }
 
 /* ---------- rotación / formación ---------- */
@@ -979,24 +993,23 @@ function renderRotDetail(){
   box.innerHTML=html;
 }
 function hexA(hex,a){const n=parseInt(hex.slice(1),16);return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a.toFixed(2)})`;}
+let trajShow={favor:false,contra:false};
 function buildCourtMap(){
   const fav=zoneCounts("favor"),con=zoneCounts("contra");
   const favMax=Math.max(1,...Object.values(fav)),conMax=Math.max(1,...Object.values(con));
-  // centros de zona
   const centers={}; const layout=[["rival",0,[1,6,5]],["rival",1,[2,3,4]],["nuestro",0,[4,3,2]],["nuestro",1,[5,6,1]]];
   let grid="";
   layout.forEach(([half,row,zs])=>{const y=(half==="rival"?0:NET)+row*105;zs.forEach((z,c)=>{const x=c*100;
     centers[half+z]={cx:x+50,cy:y+52};
     grid+=`<rect x="${x}" y="${y}" width="100" height="105" fill="none" stroke="rgba(255,255,255,.55)"/><text x="${x+6}" y="${y+15}" font-size="10" fill="rgba(60,40,15,.6)" font-weight="700">Z${z}</text>`;});});
-  // círculos de calor: favor en campo rival, contra en el nuestro
   let blobs="";
   [1,2,3,4,5,6].forEach(z=>{const v=fav[z]||0;if(v){const ctr=centers["rival"+z];const r=14+22*(v/favMax);
-    blobs+=`<circle cx="${ctr.cx}" cy="${ctr.cy}" r="${r}" fill="${hexA(CVC.ok,.32)}" stroke="${CVC.ok}" stroke-width="2"/><text x="${ctr.cx}" y="${ctr.cy+6}" font-size="18" font-weight="800" text-anchor="middle" fill="#1c5c31">${v}</text>`;}});
+    blobs+=`<circle cx="${ctr.cx}" cy="${ctr.cy}" r="${r}" fill="${hexA(CVC.ok,.30+0.4*(v/favMax))}" stroke="${CVC.ok}" stroke-width="2"/><text x="${ctr.cx}" y="${ctr.cy+6}" font-size="18" font-weight="800" text-anchor="middle" fill="#0f3d20">${v}</text>`;}});
   [1,2,3,4,5,6].forEach(z=>{const v=con[z]||0;if(v){const ctr=centers["nuestro"+z];const r=14+22*(v/conMax);
-    blobs+=`<circle cx="${ctr.cx}" cy="${ctr.cy}" r="${r}" fill="${hexA(CVC.bad,.32)}" stroke="${CVC.bad}" stroke-width="2"/><text x="${ctr.cx}" y="${ctr.cy+6}" font-size="18" font-weight="800" text-anchor="middle" fill="#7d211b">${v}</text>`;}});
-  // flechas de trayectoria
-  let arrows="";pointEvents.filter(e=>e.traj).forEach(e=>{const fv=e.result==="favor";const col=fv?CVC.ok:CVC.bad;const a=e.traj;
-    arrows+=`<line x1="${a.x1}" y1="${a.y1}" x2="${a.x2}" y2="${a.y2}" stroke="${col}" stroke-width="3" marker-end="url(#${fv?'af':'ac'})" opacity=".85"/><circle cx="${a.x1}" cy="${a.y1}" r="4" fill="${col}"/>`;});
+    blobs+=`<circle cx="${ctr.cx}" cy="${ctr.cy}" r="${r}" fill="${hexA(CVC.bad,.30+0.4*(v/conMax))}" stroke="${CVC.bad}" stroke-width="2"/><text x="${ctr.cx}" y="${ctr.cy+6}" font-size="18" font-weight="800" text-anchor="middle" fill="#5c1712">${v}</text>`;}});
+  let arrows="";
+  if(trajShow.favor)pointEvents.filter(e=>e.traj&&e.result==="favor").forEach(e=>{const a=e.traj;arrows+=`<line x1="${a.x1}" y1="${a.y1}" x2="${a.x2}" y2="${a.y2}" stroke="${CVC.ok}" stroke-width="3" marker-end="url(#af)" opacity=".85"/><circle cx="${a.x1}" cy="${a.y1}" r="4" fill="${CVC.ok}"/>`;});
+  if(trajShow.contra)pointEvents.filter(e=>e.traj&&e.result==="contra").forEach(e=>{const a=e.traj;arrows+=`<line x1="${a.x1}" y1="${a.y1}" x2="${a.x2}" y2="${a.y2}" stroke="${CVC.bad}" stroke-width="3" marker-end="url(#ac)" opacity=".85"/><circle cx="${a.x1}" cy="${a.y1}" r="4" fill="${CVC.bad}"/>`;});
   return `<svg width="270" height="358" viewBox="${VB.x} ${VB.y} ${VB.w} ${VB.h}" xmlns="http://www.w3.org/2000/svg">
     <defs><marker id="af" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${CVC.ok}"/></marker>
     <marker id="ac" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${CVC.bad}"/></marker></defs>
@@ -1006,6 +1019,7 @@ function buildCourtMap(){
     <text x="6" y="${NET-6}" font-size="11" font-weight="800" fill="#7a4a12">RIVAL</text><text x="6" y="${NET+18}" font-size="11" font-weight="800" fill="#7a4a12">NUESTRO</text>
     ${blobs}${arrows}</svg>`;
 }
+function renderCourt(){const el=document.getElementById("court-map");if(el)el.innerHTML=buildCourtMap();const bf=document.getElementById("tj-fav"),bc=document.getElementById("tj-con");if(bf)bf.classList.toggle("on",trajShow.favor);if(bc)bc.classList.toggle("on",trajShow.contra);}
 function teamAggAll(){const o=newStats();players.forEach(p=>{const a=aggStats(p);ALL_KEYS.forEach(k=>o[k]+=a[k]);});return o;}
 function pct(n){return Math.round(n*100);}
 function buildInsights(){
@@ -1079,19 +1093,54 @@ function renderInsights(){
     html+=`<div class="ins ${it.k}"><span class="ic">${IC[it.k]}</span><span>${it.t}</span></div>`;});
   box.innerHTML=html;
 }
+function teamRecos(){return buildInsights().filter(i=>i.k==="warn"||i.k==="tip").map(i=>i.t);}
+function buildPlayerInsights(p){const a=aggStats(p);const out=[];
+  const recTot=a.r_perf+a.r_pos+a.r_neg+a.r_err;
+  if(recTot>=4){const pos=(a.r_perf+a.r_pos)/recTot; if(pos<0.5)out.push("Recepción a reforzar ("+pct(pos)+"% pos.): plataforma estable, desplazamiento y lectura del saque.");else out.push("Buena recepción ("+pct(pos)+"% pos.): mantener y asumir más volumen de K1.");}
+  const atkTot=a.a_pto+a.a_blq+a.a_err+a.a_juego;
+  if(atkTot>=4){const ef=(a.a_pto-a.a_blq-a.a_err)/atkTot; if(ef<0.15)out.push("Ataque de bajo rendimiento ("+pct(ef)+"%): mejorar selección de tiro y no forzar desde pase imperfecto.");else out.push("Ataque productivo ("+pct(ef)+"%): sumar variantes (finta, tool, cambio de dirección).");}
+  if(a.s_err>=3)out.push(a.s_err+" errores de saque: priorizar saque puesto (~90%) y arriesgar solo con ventaja.");
+  if(a.ace>=2)out.push(a.ace+" aces: buen recurso ofensivo desde el saque, mantener con control.");
+  const dTot=a.def_pos+a.def_cont+a.def_err; if(dTot>=4){const dp=a.def_pos/dTot; if(dp<0.4)out.push("Defensa a mejorar ("+pct(dp)+"% dig+): posición detrás del bloqueo y lectura de tiros.");else out.push("Buena defensa ("+pct(dp)+"% dig+): pieza clave del contraataque.");}
+  const errs=a.a_err+a.a_blq+a.s_err+a.r_err; if(errs>=6)out.push(errs+" errores no forzados: foco en reducir el riesgo innecesario.");
+  if(isSetter(p)){const at=a.arm_asist+a.arm_bien+a.arm_err; if(at>=4){if(a.arm_err/at>0.2)out.push("Colocación: bajar errores de armado y asegurar el segundo balón.");out.push("Distribución: variar zonas (centro/zaguera) para no ser predecible.");}}
+  if(!out.length)out.push("Aún con pocos datos; registra más acciones para un diagnóstico más fino.");
+  return out;
+}
+function renderLiveTip(){const el=document.getElementById("livetip");if(!el)return;
+  const list=buildInsights().filter(i=>i.k==="warn"||i.k==="tip");
+  if(!list.length){el.style.display="none";return;}
+  el.style.display="flex";el.innerHTML='<span class="lt-ic">💡</span><span><b>Sugerencia:</b> '+esc(list[0].t)+'</span>';
+}
 function renderAnalysis(){
   renderInsights();
-  if(typeof Chart==="undefined"){document.getElementById("an-lib-note").innerHTML='<div class="note">Para ver gráficos, abre este archivo <b>con internet una vez</b>. El registro funciona sin conexión.</div>';document.getElementById("court-map").innerHTML=buildCourtMap();return;}
+  if(typeof Chart==="undefined"){document.getElementById("an-lib-note").innerHTML='<div class="note">Para ver gráficos, abre este archivo <b>con internet una vez</b>. El registro funciona sin conexión.</div>';renderCourt();return;}
   const libs=players.filter(isLibero).map(p=>p.name);
   document.getElementById("an-lib-note").innerHTML=libs.length?`<div class="note">Líberos (${libs.join(", ")}): con saque/ataque/bloqueo bloqueados, no aparecen en esos indicadores.</div>`:"";
   const sum=teamAgg(),c=calc(sum);
-  document.getElementById("team-kpis").innerHTML=[["v",c.pts,"Puntos totales","teal"],["v",sum.ace,"Aces",""],["p",c.pos,"Positividad recep.","navy"],["p",c.efic,"Eficiencia ataque","orange"],["v",sum.b_pto,"Puntos bloqueo","gold"],["v",sum.a_err+sum.s_err+sum.r_err,"Errores no forzados","navy"]].map(([t,v,l,cl])=>`<div class="kpi ${cl}"><div class="v">${t==="p"?pctText(v):v}</div><div class="l">${l}</div></div>`).join("");
+  const defTot=sum.def_pos+sum.def_cont+sum.def_err, defEff=defTot?sum.def_pos/defTot:null;
+  const favor=pointEvents.filter(e=>e.result==="favor").length, contra=pointEvents.filter(e=>e.result==="contra").length;
+  const unforced=sum.a_err+sum.s_err+sum.r_err+sum.a_blq+sum.def_err;
+  document.getElementById("team-kpis").innerHTML=[["v",c.pts,"Puntos totales","teal"],["p",c.pos,"Positividad recep.","navy"],["p",c.efic,"Eficiencia ataque","orange"],["p",defEff,"Efectividad defensa","teal"],["v",sum.b_pto,"Puntos bloqueo","gold"],["v",sum.ace,"Aces",""],["v",unforced,"Errores no forzados","navy"],["v",favor+"–"+contra,"Marcador (pts)","teal"]].map(([t,v,l,cl])=>`<div class="kpi ${cl}"><div class="v">${t==="p"?pctText(v):v}</div><div class="l">${l}</div></div>`).join("");
   const F={responsive:true,plugins:{legend:{labels:{font:{size:11}}}}};
-  destroyChart("ch-pts");charts["ch-pts"]=new Chart(document.getElementById("ch-pts"),{type:"doughnut",data:{labels:["Ataque","Ace","Bloqueo"],datasets:[{data:[sum.a_pto,sum.ace,sum.b_pto],backgroundColor:[CVC.orange,CVC.teal,CVC.gold]}]},options:F});
-  destroyChart("ch-sets");charts["ch-sets"]=new Chart(document.getElementById("ch-sets"),{type:"bar",data:{labels:SETS.map(s=>"Set "+s),datasets:[{label:"Puntos",data:ptsPerSet(),backgroundColor:CVC.navy}]},options:{...F,plugins:{legend:{display:false}}}});
-  destroyChart("ch-err");charts["ch-err"]=new Chart(document.getElementById("ch-err"),{type:"bar",data:{labels:["Saque","Recepción","Ataque"],datasets:[{label:"Errores",data:[sum.s_err,sum.r_err,sum.a_err],backgroundColor:[CVC.teal,CVC.navy,CVC.orange]}]},options:{...F,plugins:{legend:{display:false}}}});
+  // de dónde salen nuestros puntos (favor)
+  const favGeneric=pointEvents.filter(e=>e.result==="favor"&&e.key==="generic").length;
+  destroyChart("ch-pts");charts["ch-pts"]=new Chart(document.getElementById("ch-pts"),{type:"doughnut",data:{labels:["Ataque","Ace","Bloqueo","Rival falla / otros"],datasets:[{data:[sum.a_pto,sum.ace,sum.b_pto,favGeneric],backgroundColor:[CVC.orange,CVC.teal,CVC.gold,"#9aa3ad"]}]},options:F});
+  // cómo llegan los puntos del rival (contra)
+  const conGeneric=pointEvents.filter(e=>e.result==="contra"&&e.key==="generic").length;
+  destroyChart("ch-lose");charts["ch-lose"]=new Chart(document.getElementById("ch-lose"),{type:"doughnut",data:{labels:["Error saque","Error recep.","Error ataque","Ataque bloqueado","Error defensa","Remate rival / otros"],datasets:[{data:[sum.s_err,sum.r_err,sum.a_err,sum.a_blq,sum.def_err,conGeneric],backgroundColor:[CVC.teal,CVC.navy,CVC.orange,CVC.gold,"#2F8F8F","#c8493f"]}]},options:F});
+  // favor vs contra por set
+  const sf=SETS.map(s=>pointEvents.filter(e=>e.set===s&&e.result==="favor").length),sc2=SETS.map(s=>pointEvents.filter(e=>e.set===s&&e.result==="contra").length);
+  destroyChart("ch-sets");charts["ch-sets"]=new Chart(document.getElementById("ch-sets"),{type:"bar",data:{labels:SETS.map(s=>"Set "+s),datasets:[{label:"A favor",data:sf,backgroundColor:CVC.ok},{label:"En contra",data:sc2,backgroundColor:CVC.bad}]},options:{...F,scales:{y:{beginAtZero:true}}}});
+  // eficiencia del equipo por fundamento
+  destroyChart("ch-effteam");charts["ch-effteam"]=new Chart(document.getElementById("ch-effteam"),{type:"bar",data:{labels:["Recep. +","Ataque efic.","Defensa +","Saque efic."],datasets:[{label:"%",data:[c.pos===null?0:Math.round(c.pos*100),c.efic===null?0:Math.round(c.efic*100),defEff===null?0:Math.round(defEff*100),Math.round((sum.ace-sum.s_err)/Math.max(1,sum.ace+sum.s_err+sum.s_juego)*100)],backgroundColor:[CVC.navy,CVC.orange,"#2F8F8F",CVC.teal]}]},options:{...F,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,suggestedMax:100}}}});
+  // calidad de recepción
+  destroyChart("ch-recdist");charts["ch-recdist"]=new Chart(document.getElementById("ch-recdist"),{type:"doughnut",data:{labels:["# Perfecta","+ Buena","− Mala","= Error"],datasets:[{data:[sum.r_perf,sum.r_pos,sum.r_neg,sum.r_err],backgroundColor:["#2e8b57",CVC.teal,CVC.gold,CVC.bad]}]},options:F});
+  // defensa (dig)
+  destroyChart("ch-def");charts["ch-def"]=new Chart(document.getElementById("ch-def"),{type:"doughnut",data:{labels:["Def+ (buena)","Def (sigue)","Error"],datasets:[{data:[sum.def_pos,sum.def_cont,sum.def_err],backgroundColor:["#2F8F8F",CVC.gold,CVC.bad]}]},options:F});
+  destroyChart("ch-err");charts["ch-err"]=new Chart(document.getElementById("ch-err"),{type:"bar",data:{labels:["Saque","Recepción","Ataque","Bloqueado","Defensa"],datasets:[{label:"Errores",data:[sum.s_err,sum.r_err,sum.a_err,sum.a_blq,sum.def_err],backgroundColor:[CVC.teal,CVC.navy,CVC.orange,CVC.gold,"#2F8F8F"]}]},options:{...F,plugins:{legend:{display:false}}}});
   destroyChart("ch-effplayers");charts["ch-effplayers"]=new Chart(document.getElementById("ch-effplayers"),{type:"bar",data:{labels:players.map(p=>shortName(p)),datasets:[{label:"% Positividad recep.",data:players.map(p=>{const x=calc(aggStats(p));return x.pos===null?0:Math.round(x.pos*100);}),backgroundColor:CVC.navy},{label:"% Eficiencia ataque",data:players.map(p=>{const x=calc(aggStats(p));return x.efic===null?0:Math.round(x.efic*100);}),backgroundColor:CVC.orange}]},options:{...F,scales:{y:{beginAtZero:true}}}});
-  document.getElementById("court-map").innerHTML=buildCourtMap();
+  renderCourt();
   const rd=rotData();destroyChart("ch-rot");charts["ch-rot"]=new Chart(document.getElementById("ch-rot"),{type:"bar",data:{labels:rd.labels,datasets:[{label:"A favor",data:rd.favor,backgroundColor:CVC.ok},{label:"En contra",data:rd.contra,backgroundColor:CVC.bad}]},options:{...F,scales:{y:{beginAtZero:true}}}});
   renderRotDetail();
   renderPlayerAnalysis();
@@ -1104,7 +1153,8 @@ function renderPlayerAnalysis(){const p=players.find(x=>x.id==document.getElemen
   if(isSetter(p)){const armTot=a.arm_asist+a.arm_bien+a.arm_err;baseK.push(["v",a.arm_asist,"Asistencias","teal"],["p",armTot>0?a.arm_asist/armTot:null,"% Armado→punto","orange"],["v",a.arm_err,"Errores armado","navy"]);}
   document.getElementById("player-kpis").innerHTML=baseK.map(([t,v,l,cl])=>`<div class="kpi ${cl}"><div class="v">${t==="p"?pctText(v):v}</div><div class="l">${l}</div></div>`).join("");
   const F={responsive:true};
-  destroyChart("ch-radar");charts["ch-radar"]=new Chart(document.getElementById("ch-radar"),{type:"radar",data:{labels:["Ataque (efic)","Recepción (pos)","Saque (efic)"],datasets:[{label:p.name,data:[Math.max(0,(c.efic||0)*100),(c.pos||0)*100,Math.max(0,(c.saqEfic||0)*100)],backgroundColor:"rgba(224,123,57,.25)",borderColor:CVC.orange,pointBackgroundColor:CVC.orange}]},options:{...F,scales:{r:{min:0,max:100,ticks:{stepSize:25}}}}});
+  const _dT=a.def_pos+a.def_cont+a.def_err, _dE=_dT?a.def_pos/_dT:0;
+  destroyChart("ch-radar");charts["ch-radar"]=new Chart(document.getElementById("ch-radar"),{type:"radar",data:{labels:["Ataque (efic)","Recepción (pos)","Saque (efic)","Defensa (+)"],datasets:[{label:p.name,data:[Math.max(0,(c.efic||0)*100),(c.pos||0)*100,Math.max(0,(c.saqEfic||0)*100),Math.round(_dE*100)],backgroundColor:"rgba(224,123,57,.25)",borderColor:CVC.orange,pointBackgroundColor:CVC.orange}]},options:{...F,scales:{r:{min:0,max:100,ticks:{stepSize:25}}}}});
   destroyChart("ch-pbar");charts["ch-pbar"]=new Chart(document.getElementById("ch-pbar"),{type:"bar",data:{labels:["Ace","Err saq","Rec #","Rec +","Rec −","Rec =","Atq pto","Atq blq","Atq err","Bloq","Def+","Def","Def err"],datasets:[{label:"Acciones",data:[a.ace,a.s_err,a.r_perf,a.r_pos,a.r_neg,a.r_err,a.a_pto,a.a_blq,a.a_err,a.b_pto,a.def_pos,a.def_cont,a.def_err],backgroundColor:[CVC.teal,CVC.teal,CVC.navy,CVC.navy,CVC.navy,CVC.navy,CVC.orange,CVC.orange,CVC.orange,CVC.gold,"#2F8F8F","#2F8F8F","#2F8F8F"]}]},options:{...F,plugins:{legend:{display:false}}}});
   const cz=document.getElementById("card-armzone"),cc=document.getElementById("card-armconv");
   if(arm){cz.style.display="block";cc.style.display="block";const sc=setterCalc(aggSetter(p));
@@ -1177,6 +1227,9 @@ async function exportXlsxFull(){
   let gr=4;
   imgs.forEach(([id,t])=>{const b=chartImg(id);if(!b)return;wg.getCell(gr+1,1).value=t;wg.getCell(gr+1,1).font={bold:true,color:{argb:XLS.navy}};
     const imgId=wb.addImage({base64:b,extension:"png"});wg.addImage(imgId,{tl:{col:0,row:gr+1},ext:{width:460,height:280}});gr+=17;});
+  const recos=teamRecos();
+  if(recos.length){const wr=wb.addWorksheet("Recomendaciones");wr.getColumn(1).width=110;xTitle(wr,"Recomendaciones del especialista",meta.rival||"");let R=5;
+    recos.forEach(r=>{const cell=wr.getCell(R,1);cell.value="• "+r;cell.alignment={wrapText:true,vertical:"top"};cell.font={size:11};wr.getRow(R).height=Math.max(18,Math.ceil(r.length/95)*15);R++;});}
   const buf=await wb.xlsx.writeBuffer();
   download2(buf,`SEVA_${meta.rival||"CVC"}.xlsx`);
 }
@@ -1191,6 +1244,8 @@ function addPlayerXlsxSheet(wb,p){
   if(isSetter(p)){const at=a.arm_asist+a.arm_bien+a.arm_err;kpis.push(["Asistencias (armado)",a.arm_asist],["% Armado→punto",at>0?a.arm_asist/at:null],["Errores de armado",a.arm_err]);}
   let R=5;kpis.forEach((kv,i)=>{const c1=ws.getCell(R,1),c2=ws.getCell(R,2);c1.value=kv[0];c2.value=(kv[1]===null?"—":kv[1]);c1.border=xBorder();c2.border=xBorder();c1.font={bold:i===0};
     if(kv[0].indexOf("%")>=0||kv[0].indexOf("Positividad")>=0||kv[0].indexOf("Eficiencia")>=0)c2.numFmt="0%";c2.alignment={horizontal:"center"};if(i%2===0){c1.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.band}};c2.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.band}};}R++;});
+  R++;ws.getCell(R,1).value="En qué enfocarse / qué mejorar";ws.getCell(R,1).font={bold:true,color:{argb:XLS.navy}};R++;
+  buildPlayerInsights(p).forEach(rec=>{ws.mergeCells(R,1,R,6);const cell=ws.getCell(R,1);cell.value="• "+rec;cell.alignment={wrapText:true,vertical:"top"};cell.font={size:10};ws.getRow(R).height=Math.max(16,Math.ceil(rec.length/90)*14);R++;});
   R++;ws.getCell(R,1).value="Gráficos";ws.getCell(R,1).font={bold:true,color:{argb:XLS.navy}};
   let gr=R+1;[["ch-radar","Perfil"],["ch-pbar","Desglose"]].concat(isSetter(p)?[["ch-armdist","Distribución"],["ch-armconv","Conversión"]]:[]).forEach(([id,t])=>{const b=chartImg(id);if(!b)return;const imgId=wb.addImage({base64:b,extension:"png"});ws.addImage(imgId,{tl:{col:0,row:gr},ext:{width:340,height:220}});gr+=13;});
 }
@@ -1238,6 +1293,10 @@ function exportPdfFull(){if(typeof window.jspdf==="undefined"){alert("Abre con i
       doc.setFontSize(10);doc.setTextColor(80);doc.text("Dónde hicimos daño (a favor)",40,74);drawCourtPDF(doc,40,84,180,150,zoneCounts("favor"),[63,157,90]);
       doc.text("Dónde nos hicieron daño (en contra)",W/2+10,74);drawCourtPDF(doc,W/2+10,84,180,150,zoneCounts("contra"),[209,88,79]);
       const rot=chartImg("ch-rot");if(rot){doc.text("Puntos a favor y en contra por rotación",40,270);doc.addImage(rot,"PNG",40,280,W-80,220);}}
+    const recos=teamRecos();
+    if(recos.length){doc.addPage();doc.setFillColor(11,30,58);doc.rect(0,0,W,50,"F");doc.setDrawColor(224,184,76);doc.setLineWidth(1.5);doc.line(0,50,W,50);doc.setTextColor(255);doc.setFontSize(16);doc.text("Recomendaciones del especialista",40,32);
+      let yy=76;doc.setFontSize(10.5);doc.setTextColor(35);recos.forEach(r=>{const lines=doc.splitTextToSize("•  "+r,W-80);if(yy>780){doc.addPage();yy=48;}doc.text(lines,40,yy);yy+=lines.length*14+6;});
+      doc.setFontSize(8);doc.setTextColor(150);doc.text("Guía táctica generada a partir de los registros del partido.",40,yy+4);}
     doc.save(`Informe_${meta.rival||"CVC"}.pdf`);},250);}
 function addPlayerPdfPage(doc,p,W){const a=aggStats(p),c=calc(a);
   doc.setFillColor(11,30,58);doc.rect(0,0,W,60,"F");doc.setDrawColor(224,184,76);doc.setLineWidth(1.5);doc.line(0,60,W,60);doc.setTextColor(255);doc.setFontSize(18);doc.text("Informe de Jugadora",40,30);doc.setFontSize(11);doc.setTextColor(224,184,76);doc.text(`${p.name}  ·  ${p.pos||""}${p.num!==""?"  ·  #"+p.num:""}`,40,48);
@@ -1247,7 +1306,11 @@ function addPlayerPdfPage(doc,p,W){const a=aggStats(p),c=calc(a);
   if(isSetter(p)){const at=a.arm_asist+a.arm_bien+a.arm_err;body.push(["Asistencias (armado)",a.arm_asist],["% Armado→punto",at>0?Math.round(a.arm_asist/at*100)+"%":"—"],["Errores de armado",a.arm_err]);}
   doc.autoTable({startY:78,head:[["Indicador","Valor"]],body,styles:{fontSize:10},headStyles:{fillColor:[27,42,74]},theme:"grid",columnStyles:{0:{cellWidth:260}}});
   let y=doc.lastAutoTable.finalY+16;[["ch-radar","Perfil por fundamento"],["ch-pbar","Desglose de acciones"]].forEach(([id,t],i)=>{const img=chartImg(id);if(!img)return;const x=i%2===0?40:W/2+10;doc.setFontSize(10);doc.setTextColor(80);doc.text(t,x,y);doc.addImage(img,"PNG",x,y+6,W/2-50,150);});y+=180;
-  if(isSetter(p)){[["ch-armdist","Distribución armadora"],["ch-armconv","Conversión por zona"]].forEach(([id,t],i)=>{const img=chartImg(id);if(!img)return;const x=i%2===0?40:W/2+10;if(y>620){doc.addPage();y=40;}doc.setFontSize(10);doc.setTextColor(80);doc.text(t,x,y);doc.addImage(img,"PNG",x,y+6,W/2-50,150);});}
+  if(isSetter(p)){[["ch-armdist","Distribución armadora"],["ch-armconv","Conversión por zona"]].forEach(([id,t],i)=>{const img=chartImg(id);if(!img)return;const x=i%2===0?40:W/2+10;if(y>620){doc.addPage();y=40;}doc.setFontSize(10);doc.setTextColor(80);doc.text(t,x,y);doc.addImage(img,"PNG",x,y+6,W/2-50,150);});y+=170;}
+  const recos=buildPlayerInsights(p);
+  if(y>640){doc.addPage();y=48;}
+  doc.setFillColor(238,242,251);doc.rect(40,y,W-80,20,"F");doc.setFontSize(11);doc.setTextColor(27,42,74);doc.text("En qué enfocarse / qué mejorar",48,y+14);y+=30;
+  doc.setFontSize(9.5);doc.setTextColor(40);recos.forEach(r=>{const lines=doc.splitTextToSize("• "+r,W-96);if(y>780){doc.addPage();y=48;}doc.text(lines,48,y);y+=lines.length*13+2;});
 }
 function exportPdfPlayer(){if(typeof window.jspdf==="undefined"){alert("Abre con internet una vez.");return;}const p=players.find(x=>x.id==document.getElementById("an-player").value);if(!p)return;renderPlayerAnalysis();
   setTimeout(()=>{const {jsPDF}=window.jspdf;const doc=new jsPDF("p","pt","a4");addPlayerPdfPage(doc,p,doc.internal.pageSize.getWidth());doc.save(`Informe_${p.name.replace(/\s+/g,"_")}.pdf`);},260);}
