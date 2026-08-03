@@ -1020,6 +1020,26 @@ function buildCourtMap(){
     ${blobs}${arrows}</svg>`;
 }
 function renderCourt(){const el=document.getElementById("court-map");if(el)el.innerHTML=buildCourtMap();const bf=document.getElementById("tj-fav"),bc=document.getElementById("tj-con");if(bf)bf.classList.toggle("on",trajShow.favor);if(bc)bc.classList.toggle("on",trajShow.contra);}
+function buildPlayerCourtSVG(p,result){
+  const evs=pointEvents.filter(e=>e.pid===p.id&&e.result===result);
+  const cnt={1:0,2:0,3:0,4:0,5:0,6:0};evs.filter(e=>e.zone>=1&&e.zone<=6).forEach(e=>cnt[e.zone]++);
+  const max=Math.max(1,...Object.values(cnt));const half=result==="favor"?"rival":"nuestro";const col=result==="favor"?CVC.ok:CVC.bad;
+  const centers={};const layout=[["rival",0,[1,6,5]],["rival",1,[2,3,4]],["nuestro",0,[4,3,2]],["nuestro",1,[5,6,1]]];let grid="";
+  layout.forEach(([hf,row,zs])=>{const y=(hf==="rival"?0:NET)+row*105;zs.forEach((z,c)=>{const x=c*100;centers[hf+z]={cx:x+50,cy:y+52};grid+=`<rect x="${x}" y="${y}" width="100" height="105" fill="none" stroke="rgba(255,255,255,.55)"/><text x="${x+6}" y="${y+15}" font-size="10" fill="rgba(60,40,15,.6)" font-weight="700">Z${z}</text>`;});});
+  let blobs="";[1,2,3,4,5,6].forEach(z=>{const v=cnt[z];if(v){const ctr=centers[half+z];const r=14+22*(v/max);blobs+=`<circle cx="${ctr.cx}" cy="${ctr.cy}" r="${r}" fill="${hexA(col,.30+0.4*(v/max))}" stroke="${col}" stroke-width="2"/><text x="${ctr.cx}" y="${ctr.cy+6}" font-size="18" font-weight="800" text-anchor="middle" fill="${result==="favor"?"#0f3d20":"#5c1712"}">${v}</text>`;}});
+  let arrows="";evs.filter(e=>e.traj).forEach(e=>{const a=e.traj;arrows+=`<line x1="${a.x1}" y1="${a.y1}" x2="${a.x2}" y2="${a.y2}" stroke="${col}" stroke-width="3" marker-end="url(#m1)" opacity=".85"/><circle cx="${a.x1}" cy="${a.y1}" r="4" fill="${col}"/>`;});
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${VB.w}" height="${VB.h}" viewBox="${VB.x} ${VB.y} ${VB.w} ${VB.h}"><defs><marker id="m1" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${col}"/></marker></defs><rect x="${VB.x}" y="${VB.y}" width="${VB.w}" height="${VB.h}" fill="#cf9350"/><rect x="0" y="0" width="${CW}" height="${CH}" fill="#e7b57a"/><rect x="0" y="0" width="${CW}" height="${NET}" fill="rgba(80,45,10,.08)"/>${grid}<line x1="0" y1="${NET}" x2="${CW}" y2="${NET}" stroke="#fff" stroke-width="4" stroke-dasharray="8 6"/><text x="6" y="${NET-6}" font-size="11" font-weight="800" fill="#7a4a12">RIVAL</text><text x="6" y="${NET+18}" font-size="11" font-weight="800" fill="#7a4a12">NUESTRO</text>${blobs}${arrows}</svg>`;
+}
+function svgToPng(svg,w,h){return new Promise(res=>{try{const img=new Image();img.onload=()=>{const cv=document.createElement("canvas");cv.width=w;cv.height=h;const ctx=cv.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);try{res(cv.toDataURL("image/png"));}catch(e){res(null);}};img.onerror=()=>res(null);img.src="data:image/svg+xml;base64,"+btoa(unescape(encodeURIComponent(svg)));}catch(e){res(null);}});}
+function playerBreakdown(a){const c=calc(a);const aT=c.aTot,rT=c.rTot,sT=c.sTot,dT=a.def_pos+a.def_cont+a.def_err;
+  return [
+    ["Ataque",aT,a.a_pto,aT?a.a_pto/aT:null,a.a_blq+a.a_err,aT?(a.a_blq+a.a_err)/aT:null],
+    ["Recepción",rT,a.r_perf+a.r_pos,rT?(a.r_perf+a.r_pos)/rT:null,a.r_err,rT?a.r_err/rT:null],
+    ["Saque",sT,a.ace,sT?a.ace/sT:null,a.s_err,sT?a.s_err/sT:null],
+    ["Defensa",dT,a.def_pos,dT?a.def_pos/dT:null,a.def_err,dT?a.def_err/dT:null],
+    ["Bloqueo",a.b_pto,a.b_pto,a.b_pto?1:null,0,null]
+  ];
+}
 function teamAggAll(){const o=newStats();players.forEach(p=>{const a=aggStats(p);ALL_KEYS.forEach(k=>o[k]+=a[k]);});return o;}
 function pct(n){return Math.round(n*100);}
 function buildInsights(){
@@ -1164,33 +1184,33 @@ function renderPlayerAnalysis(){const p=players.find(x=>x.id==document.getElemen
 }
 
 /* ---------- EXPORT EXCEL ---------- */
-function playerRow(p){const a=aggStats(p),c=calc(a);return[p.num,p.name,p.pos,a.ace,a.s_err,a.s_juego,c.sTot,a.r_perf,a.r_pos,a.r_neg,a.r_err,c.rTot,c.pos===null?"":Math.round(c.pos*100)/100,a.a_pto,a.a_blq,a.a_err,a.a_juego,c.aTot,c.efic===null?"":Math.round(c.efic*100)/100,a.b_pto,c.pts,a.def_pos,a.def_cont,a.def_err,a.def_pos+a.def_cont+a.def_err];}
-const XHEAD=["#","Jugadora","Posición","Ace","ErrSaq","SaqJuego","SaqTot","Rec#","Rec+","Rec-","Rec=","RecTot","%Pos","AtqPto","AtqBlq","AtqErr","AtqJuego","AtqTot","%Efic","BloqPts","PtsTot","Def+","Def","DefErr","DefTot"];
+function playerRow(p){const a=aggStats(p),c=calc(a);return[p.num,p.name,p.pos,a.ace,a.s_err,a.s_juego,c.sTot,a.r_perf,a.r_pos,a.r_neg,a.r_err,c.rTot,c.pos===null?"":Math.round(c.pos*100)/100,a.a_pto,a.a_blq,a.a_err,a.a_juego,c.aTot,c.efic===null?"":Math.round(c.efic*100)/100,a.b_pto,c.pts,a.def_pos,a.def_cont,a.def_err,a.def_pos+a.def_cont+a.def_err,(a.def_pos+a.def_cont+a.def_err)?Math.round(a.def_pos/(a.def_pos+a.def_cont+a.def_err)*100)/100:""];}
+const XHEAD=["#","Jugadora","Posición","Ace","ErrSaq","SaqJuego","SaqTot","Rec#","Rec+","Rec-","Rec=","RecTot","%Pos","AtqPto","AtqBlq","AtqErr","AtqJuego","AtqTot","%Efic","BloqPts","PtsTot","Def+","Def","DefErr","DefTot","%Def"];
 /* ---------- EXPORT EXCEL (ExcelJS con estilos + gráficos) ---------- */
 const XLS={navy:"FF0E2A38",teal:"FF1A9E9E",orange:"FFE85A22",gold:"FFE3B417",band:"FFF2F6F8",band2:"FFEAF3F3",ok:"FFE7F4EA",bad:"FFFBECEB",grey:"FF9AA3AD"};
 function xBorder(){return{top:{style:"thin",color:{argb:"FFD6DCE3"}},left:{style:"thin",color:{argb:"FFD6DCE3"}},bottom:{style:"thin",color:{argb:"FFD6DCE3"}},right:{style:"thin",color:{argb:"FFD6DCE3"}}};}
 function xHeaderRow(ws,rowIdx,from,to,fill){for(let c=from;c<=to;c++){const cell=ws.getRow(rowIdx).getCell(c);cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:fill}};cell.font={bold:true,color:{argb:"FFFFFFFF"},size:9};cell.alignment={horizontal:"center",vertical:"middle",wrapText:true};cell.border=xBorder();}}
-function xTitle(ws,text,sub){ws.mergeCells(1,1,1,25);const t=ws.getCell(1,1);t.value=text;t.font={bold:true,size:15,color:{argb:XLS.navy}};t.alignment={vertical:"middle"};ws.getRow(1).height=24;
-  ws.mergeCells(2,1,2,25);const s=ws.getCell(2,1);s.value=sub;s.font={size:10,color:{argb:"FF5B6472"}};
-  ws.mergeCells(3,1,3,25);const cr=ws.getCell(3,1);cr.value=CREDIT;cr.font={italic:true,size:7,color:{argb:"FFC9CDD3"}};}
-function statRowVals(p,s){const c=calc(s);return[p.num,p.name,p.pos,s.ace,s.s_err,s.s_juego,c.sTot,s.r_perf,s.r_pos,s.r_neg,s.r_err,c.rTot,c.pos,s.a_pto,s.a_blq,s.a_err,s.a_juego,c.aTot,c.efic,s.b_pto,c.pts,s.def_pos,s.def_cont,s.def_err,s.def_pos+s.def_cont+s.def_err];}
+function xTitle(ws,text,sub){ws.mergeCells(1,1,1,26);const t=ws.getCell(1,1);t.value=text;t.font={bold:true,size:15,color:{argb:XLS.navy}};t.alignment={vertical:"middle"};ws.getRow(1).height=24;
+  ws.mergeCells(2,1,2,26);const s=ws.getCell(2,1);s.value=sub;s.font={size:10,color:{argb:"FF5B6472"}};
+  ws.mergeCells(3,1,3,26);const cr=ws.getCell(3,1);cr.value=CREDIT;cr.font={italic:true,size:7,color:{argb:"FFC9CDD3"}};}
+function statRowVals(p,s){const c=calc(s);return[p.num,p.name,p.pos,s.ace,s.s_err,s.s_juego,c.sTot,s.r_perf,s.r_pos,s.r_neg,s.r_err,c.rTot,c.pos,s.a_pto,s.a_blq,s.a_err,s.a_juego,c.aTot,c.efic,s.b_pto,c.pts,s.def_pos,s.def_cont,s.def_err,s.def_pos+s.def_cont+s.def_err,(s.def_pos+s.def_cont+s.def_err)?s.def_pos/(s.def_pos+s.def_cont+s.def_err):null];}
 function addStatTable(ws,startRow,titleTxt,rowsData,totals){
   let R=startRow;
-  ws.mergeCells(R,1,R,25);const tt=ws.getCell(R,1);tt.value=titleTxt;tt.font={bold:true,size:11,color:{argb:XLS.navy}};R++;
-  const HG=[["",1,3,XLS.navy],["SAQUE",4,7,XLS.teal],["RECEPCIÓN",8,12,XLS.navy],["ATAQUE",13,18,XLS.orange],["BLOQ.",19,19,XLS.gold],["RESUMEN",20,21,XLS.navy],["DEFENSA",22,25,"FF2F8F8F"]];
+  ws.mergeCells(R,1,R,26);const tt=ws.getCell(R,1);tt.value=titleTxt;tt.font={bold:true,size:11,color:{argb:XLS.navy}};R++;
+  const HG=[["",1,3,XLS.navy],["SAQUE",4,7,XLS.teal],["RECEPCIÓN",8,12,XLS.navy],["ATAQUE",13,18,XLS.orange],["BLOQ.",19,19,XLS.gold],["RESUMEN",20,21,XLS.navy],["DEFENSA",22,26,"FF2F8F8F"]];
   HG.forEach(([lbl,a,b,col])=>{if(b>a)ws.mergeCells(R,a,R,b);const cell=ws.getCell(R,a);cell.value=lbl;cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:col}};cell.font={bold:true,color:{argb:"FFFFFFFF"},size:8};cell.alignment={horizontal:"center"};for(let c=a;c<=b;c++){ws.getCell(R,c).fill={type:"pattern",pattern:"solid",fgColor:{argb:col}};ws.getCell(R,c).border=xBorder();}});
   R++;
-  const sub=["#","Jugadora","Pos","Ace","Err","Jgo","Tot","#","+","−","=","Tot","%Pos","Pto","Blq","Err","Jgo","Tot","%Efic","Pts","Total","Def+","Def","Err","Tot"];
-  sub.forEach((h,i)=>{const cell=ws.getCell(R,i+1);cell.value=h;});xHeaderRow(ws,R,1,25,XLS.teal);
+  const sub=["#","Jugadora","Pos","Ace","Err","Jgo","Tot","#","+","−","=","Tot","%Pos","Pto","Blq","Err","Jgo","Tot","%Efic","Pts","Total","Def+","Def","Err","Tot","%Def"];
+  sub.forEach((h,i)=>{const cell=ws.getCell(R,i+1);cell.value=h;});xHeaderRow(ws,R,1,26,XLS.teal);
   const headerRow=R; R++;
-  rowsData.forEach((vals,ri)=>{vals.forEach((v,i)=>{const cell=ws.getCell(R,i+1);cell.value=(v===null?"":v);cell.border=xBorder();cell.alignment={horizontal:i===1?"left":"center"};if(i===12||i===18){cell.numFmt="0%";}if(ri%2===1&&i>2)cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.band}};});R++;});
-  if(totals){totals.forEach((v,i)=>{const cell=ws.getCell(R,i+1);cell.value=(v===null?"":v);cell.font={bold:true,color:{argb:XLS.navy}};cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFDDE7EA"}};cell.border=xBorder();cell.alignment={horizontal:i===1?"left":"center"};if(i===12||i===18)cell.numFmt="0%";});R++;}
+  rowsData.forEach((vals,ri)=>{vals.forEach((v,i)=>{const cell=ws.getCell(R,i+1);cell.value=(v===null?"":v);cell.border=xBorder();cell.alignment={horizontal:i===1?"left":"center"};if(i===12||i===18||i===25){cell.numFmt="0%";}if(ri%2===1&&i>2)cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.band}};});R++;});
+  if(totals){totals.forEach((v,i)=>{const cell=ws.getCell(R,i+1);cell.value=(v===null?"":v);cell.font={bold:true,color:{argb:XLS.navy}};cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFDDE7EA"}};cell.border=xBorder();cell.alignment={horizontal:i===1?"left":"center"};if(i===12||i===18||i===25)cell.numFmt="0%";});R++;}
   return {next:R+1,headerRow};
 }
 function teamTotalsVals(getS){const sum=newStats();let sT=0,rT=0,aT=0,pT=0;players.forEach(p=>{const s=getS(p);STAT_KEYS.forEach(k=>sum[k]+=s[k]);const c=calc(s);sT+=c.sTot;rT+=c.rTot;aT+=c.aTot;pT+=c.pts;});
   const pos=rT>0?(sum.r_perf+sum.r_pos)/rT:null,efic=aT>0?(sum.a_pto-sum.a_blq-sum.a_err)/aT:null;
-  return ["","TOTALES","",sum.ace,sum.s_err,sum.s_juego,sT,sum.r_perf,sum.r_pos,sum.r_neg,sum.r_err,rT,pos,sum.a_pto,sum.a_blq,sum.a_err,sum.a_juego,aT,efic,sum.b_pto,pT,sum.def_pos,sum.def_cont,sum.def_err,sum.def_pos+sum.def_cont+sum.def_err];}
-function setColWidths(ws){const w=[5,20,9,5,5,5,5,4,4,4,4,5,7,5,5,5,5,5,7,5,6,5,5,5,5];w.forEach((x,i)=>ws.getColumn(i+1).width=x);}
+  return ["","TOTALES","",sum.ace,sum.s_err,sum.s_juego,sT,sum.r_perf,sum.r_pos,sum.r_neg,sum.r_err,rT,pos,sum.a_pto,sum.a_blq,sum.a_err,sum.a_juego,aT,efic,sum.b_pto,pT,sum.def_pos,sum.def_cont,sum.def_err,sum.def_pos+sum.def_cont+sum.def_err,(sum.def_pos+sum.def_cont+sum.def_err)?sum.def_pos/(sum.def_pos+sum.def_cont+sum.def_err):null];}
+function setColWidths(ws){const w=[5,20,9,5,5,5,5,4,4,4,4,5,7,5,5,5,5,5,7,5,6,5,5,5,5,7];w.forEach((x,i)=>ws.getColumn(i+1).width=x);}
 async function exportXlsxFull(){
   if(typeof ExcelJS==="undefined"){alert("Abre el archivo con internet una vez para exportar a Excel con formato.");return;}
   renderAnalysis(); await new Promise(r=>setTimeout(r,350));
@@ -1230,30 +1250,47 @@ async function exportXlsxFull(){
   const recos=teamRecos();
   if(recos.length){const wr=wb.addWorksheet("Recomendaciones");wr.getColumn(1).width=110;xTitle(wr,"Recomendaciones del especialista",meta.rival||"");let R=5;
     recos.forEach(r=>{const cell=wr.getCell(R,1);cell.value="• "+r;cell.alignment={wrapText:true,vertical:"top"};cell.font={size:11};wr.getRow(R).height=Math.max(18,Math.ceil(r.length/95)*15);R++;});}
+  wb.worksheets.forEach(w=>{const v=(w.views&&w.views[0])||{};v.showGridLines=false;w.views=[v];});
   const buf=await wb.xlsx.writeBuffer();
   download2(buf,`SEVA_${meta.rival||"CVC"}.xlsx`);
 }
 function safeSheetName(wb,base){let n=(base||"Jug").replace(/[\[\]\*\?\/\\:]/g,"").trim().slice(0,26)||"Jug";let name=n,i=2;while(wb.worksheets.some(w=>w.name===name)){name=n.slice(0,24)+"_"+i;i++;}return name;}
-function addPlayerXlsxSheet(wb,p){
+async function addPlayerXlsxSheet(wb,p){
   const a=aggStats(p),c=calc(a);
   const ws=wb.addWorksheet(safeSheetName(wb,(p.num!==""?"#"+p.num+" ":"")+p.name.split(" ")[0]));
-  ws.getColumn(1).width=26;ws.getColumn(2).width=16;
+  ws.getColumn(1).width=26;ws.getColumn(2).width=16;[3,4,5,6].forEach(i=>ws.getColumn(i).width=12);
   xTitle(ws,"Informe — "+p.name,(p.pos||"")+(p.num!==""?"  ·  #"+p.num:""));
-  try{const lid=wb.addImage({base64:LOGO_DATA,extension:"png"});ws.addImage(lid,{tl:{col:4.1,row:0.1},ext:{width:70,height:66}});}catch(e){}
+  try{const lid=wb.addImage({base64:LOGO_DATA,extension:"png"});ws.addImage(lid,{tl:{col:6.1,row:0.1},ext:{width:70,height:66}});}catch(e){}
   const kpis=[["Puntos aportados",c.pts],["Positividad recepción",c.pos],["Eficiencia ataque",c.efic],["Aces",a.ace],["Remates punto",a.a_pto],["Bloqueos punto",a.b_pto]];
+  const _dt=a.def_pos+a.def_cont+a.def_err; if(_dt)kpis.push(["Defensas (dig)",a.def_pos+a.def_cont],["% Efectividad defensa",a.def_pos/_dt]);
   if(isSetter(p)){const at=a.arm_asist+a.arm_bien+a.arm_err;kpis.push(["Asistencias (armado)",a.arm_asist],["% Armado→punto",at>0?a.arm_asist/at:null],["Errores de armado",a.arm_err]);}
-  let R=5;kpis.forEach((kv,i)=>{const c1=ws.getCell(R,1),c2=ws.getCell(R,2);c1.value=kv[0];c2.value=(kv[1]===null?"—":kv[1]);c1.border=xBorder();c2.border=xBorder();c1.font={bold:i===0};
-    if(kv[0].indexOf("%")>=0||kv[0].indexOf("Positividad")>=0||kv[0].indexOf("Eficiencia")>=0)c2.numFmt="0%";c2.alignment={horizontal:"center"};if(i%2===0){c1.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.band}};c2.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.band}};}R++;});
-  R++;ws.getCell(R,1).value="En qué enfocarse / qué mejorar";ws.getCell(R,1).font={bold:true,color:{argb:XLS.navy}};R++;
+  let R=5;["Indicador","Valor"].forEach((hh,i)=>{const cell=ws.getCell(R,i+1);cell.value=hh;});xHeaderRow(ws,R,1,2,XLS.navy);R++;
+  kpis.forEach((kv,i)=>{const c1=ws.getCell(R,1),c2=ws.getCell(R,2);c1.value=kv[0];c2.value=(kv[1]===null?"—":kv[1]);c1.border=xBorder();c2.border=xBorder();c1.font={bold:i===0,color:{argb:XLS.navy}};
+    if(kv[0].indexOf("%")>=0||kv[0].indexOf("Positividad")>=0||kv[0].indexOf("Eficiencia")>=0)c2.numFmt="0%";c2.alignment={horizontal:"center"};c2.font={bold:true};if(i%2===1){c1.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.band}};c2.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.band}};}R++;});
+  // Desglose por fundamento
+  R++;ws.mergeCells(R,1,R,6);const bt=ws.getCell(R,1);bt.value="Totales por fundamento";bt.font={bold:true,color:{argb:"FFFFFFFF"},size:11};bt.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.teal}};bt.alignment={vertical:"middle"};ws.getRow(R).height=20;R++;
+  ["Fundamento","Total","Efectivos","% Efect.","Errores","% Error"].forEach((h,i)=>ws.getCell(R,i+1).value=h);xHeaderRow(ws,R,1,6,XLS.navy);R++;
+  playerBreakdown(a).forEach((row,ri)=>{row.forEach((v,i)=>{const cell=ws.getCell(R,i+1);cell.value=(v===null?"—":v);cell.border=xBorder();cell.alignment={horizontal:i===0?"left":"center"};if(i===0)cell.font={bold:true,color:{argb:XLS.navy}};if(i===3||i===5)cell.numFmt="0%";if(ri%2===1)cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.band}};});R++;});
+  // Recomendaciones
+  R++;ws.mergeCells(R,1,R,6);const rt=ws.getCell(R,1);rt.value="En qué enfocarse / qué mejorar";rt.font={bold:true,color:{argb:"FFFFFFFF"},size:11};rt.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.orange}};rt.alignment={vertical:"middle"};ws.getRow(R).height=20;R++;
   buildPlayerInsights(p).forEach(rec=>{ws.mergeCells(R,1,R,6);const cell=ws.getCell(R,1);cell.value="• "+rec;cell.alignment={wrapText:true,vertical:"top"};cell.font={size:10};ws.getRow(R).height=Math.max(16,Math.ceil(rec.length/90)*14);R++;});
-  R++;ws.getCell(R,1).value="Gráficos";ws.getCell(R,1).font={bold:true,color:{argb:XLS.navy}};
+  // Trayectorias: aciertos y errores
+  R++;ws.mergeCells(R,1,R,6);const ct=ws.getCell(R,1);ct.value="Trayectorias — aciertos (izquierda) y errores (derecha)";ct.font={bold:true,color:{argb:"FFFFFFFF"},size:11};ct.fill={type:"pattern",pattern:"solid",fgColor:{argb:XLS.navy}};ct.alignment={vertical:"middle"};ws.getRow(R).height=20;R++;
+  const favPng=await svgToPng(buildPlayerCourtSVG(p,"favor"),VB.w,VB.h);
+  const conPng=await svgToPng(buildPlayerCourtSVG(p,"contra"),VB.w,VB.h);
+  const crow=R; try{if(favPng){const id1=wb.addImage({base64:favPng,extension:"png"});ws.addImage(id1,{tl:{col:0,row:crow},ext:{width:210,height:278}});}}catch(e){}
+  try{if(conPng){const id2=wb.addImage({base64:conPng,extension:"png"});ws.addImage(id2,{tl:{col:3,row:crow},ext:{width:210,height:278}});}}catch(e){}
+  R+=15;
+  // Gráficos
+  ws.getCell(R,1).value="Gráficos";ws.getCell(R,1).font={bold:true,color:{argb:XLS.navy}};
   let gr=R+1;[["ch-radar","Perfil"],["ch-pbar","Desglose"]].concat(isSetter(p)?[["ch-armdist","Distribución"],["ch-armconv","Conversión"]]:[]).forEach(([id,t])=>{const b=chartImg(id);if(!b)return;const imgId=wb.addImage({base64:b,extension:"png"});ws.addImage(imgId,{tl:{col:0,row:gr},ext:{width:340,height:220}});gr+=13;});
 }
 async function exportXlsxPlayer(){
   if(typeof ExcelJS==="undefined"){alert("Abre con internet una vez para exportar a Excel.");return;}
   const p=players.find(x=>x.id==document.getElementById("an-player").value);if(!p)return;
   renderPlayerAnalysis(); await new Promise(r=>setTimeout(r,300));
-  const wb=new ExcelJS.Workbook();wb.creator="Sebastian P.";addPlayerXlsxSheet(wb,p);
+  const wb=new ExcelJS.Workbook();wb.creator="Sebastian P.";await addPlayerXlsxSheet(wb,p);
+  wb.worksheets.forEach(w=>{const v=(w.views&&w.views[0])||{};v.showGridLines=false;w.views=[v];});
   const buf=await wb.xlsx.writeBuffer();download2(buf,`Informe_${p.name.replace(/\s+/g,"_")}.xlsx`);
 }
 async function exportXlsxPlayers(ids){
@@ -1271,8 +1308,9 @@ async function exportXlsxPlayers(ids){
   // una hoja por jugadora
   for(const id of ids){const p=players.find(x=>x.id===id);if(!p)continue;
     document.getElementById("an-player").value=id;renderPlayerAnalysis();await new Promise(r=>setTimeout(r,260));
-    addPlayerXlsxSheet(wb,p);}
+    await addPlayerXlsxSheet(wb,p);}
   document.getElementById("an-player").value=prev;renderPlayerAnalysis();
+  wb.worksheets.forEach(w=>{const v=(w.views&&w.views[0])||{};v.showGridLines=false;w.views=[v];});
   const buf=await wb.xlsx.writeBuffer();download2(buf,`SEVA_jugadoras.xlsx`);
 }
 function download2(buf,name){const blob=new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});const u=URL.createObjectURL(blob);const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),600);}
@@ -1286,7 +1324,7 @@ function exportPdfFull(){if(typeof window.jspdf==="undefined"){alert("Abre con i
     doc.setFillColor(11,30,58);doc.rect(0,0,W,60,"F");doc.setDrawColor(224,184,76);doc.setLineWidth(1.5);doc.line(0,60,W,60);doc.setTextColor(255);doc.setFontSize(18);doc.text("Informe de Partido",40,30);doc.setFontSize(10);doc.setTextColor(157,184,224);doc.text(`CVC vs ${meta.rival||"—"}  ·  ${meta.cat||""}  ·  ${meta.torneo||""}  ·  ${meta.fecha||""}`,40,48);
     try{doc.addImage(LOGO_DATA,"PNG",W-66,10,42,40);}catch(e){}
     doc.setFontSize(6.5);doc.setTextColor(40,64,100);doc.text(CREDIT,40,57);doc.setTextColor(30);
-    doc.autoTable({startY:78,head:[XHEAD],body:players.map(p=>playerRow(p).map((v,i)=>(i===12||i===18)&&v!==""?Math.round(v*100)+"%":v)),styles:{fontSize:7,cellPadding:2},headStyles:{fillColor:[22,138,138]},theme:"grid"});
+    doc.autoTable({startY:78,head:[XHEAD],body:players.map(p=>playerRow(p).map((v,i)=>(i===12||i===18||i===25)&&v!==""?Math.round(v*100)+"%":v)),styles:{fontSize:7,cellPadding:2},headStyles:{fillColor:[27,42,74],textColor:[255,255,255],fontStyle:"bold"},alternateRowStyles:{fillColor:[242,246,248]},theme:"grid",margin:{left:20,right:20}});
     let y=doc.lastAutoTable.finalY+16;const imgs=[["ch-pts","Puntos por fundamento"],["ch-sets","Puntos por set"],["ch-err","Errores por fundamento"],["ch-effplayers","% por jugadora"]];
     imgs.forEach(([id,t],i)=>{const img=chartImg(id);if(!img)return;const x=i%2===0?40:W/2+10;doc.setFontSize(10);doc.setTextColor(80);doc.text(t,x,y);doc.addImage(img,"PNG",x,y+6,W/2-50,150);if(i%2===1)y+=180;});
     if(pointEvents.length){doc.addPage();doc.setFontSize(14);doc.setTextColor(27,42,74);doc.text("Mapa de cancha y rotaciones",40,44);
@@ -1298,22 +1336,33 @@ function exportPdfFull(){if(typeof window.jspdf==="undefined"){alert("Abre con i
       let yy=76;doc.setFontSize(10.5);doc.setTextColor(35);recos.forEach(r=>{const lines=doc.splitTextToSize("•  "+r,W-80);if(yy>780){doc.addPage();yy=48;}doc.text(lines,40,yy);yy+=lines.length*14+6;});
       doc.setFontSize(8);doc.setTextColor(150);doc.text("Guía táctica generada a partir de los registros del partido.",40,yy+4);}
     doc.save(`Informe_${meta.rival||"CVC"}.pdf`);},250);}
-function addPlayerPdfPage(doc,p,W){const a=aggStats(p),c=calc(a);
+async function addPlayerPdfPage(doc,p,W){const a=aggStats(p),c=calc(a);
   doc.setFillColor(11,30,58);doc.rect(0,0,W,60,"F");doc.setDrawColor(224,184,76);doc.setLineWidth(1.5);doc.line(0,60,W,60);doc.setTextColor(255);doc.setFontSize(18);doc.text("Informe de Jugadora",40,30);doc.setFontSize(11);doc.setTextColor(224,184,76);doc.text(`${p.name}  ·  ${p.pos||""}${p.num!==""?"  ·  #"+p.num:""}`,40,48);
   try{doc.addImage(LOGO_DATA,"PNG",W-66,10,42,40);}catch(e){}
   doc.setFontSize(6.5);doc.setTextColor(40,64,100);doc.text(CREDIT,40,57);doc.setTextColor(30);
   const body=[["Puntos aportados",c.pts],["Positividad recepción",pctText(c.pos)],["Eficiencia ataque",pctText(c.efic)],["Aces",a.ace],["Remates punto",a.a_pto],["Bloqueos punto",a.b_pto]];
+  const _dt=a.def_pos+a.def_cont+a.def_err; if(_dt)body.push(["Defensas (dig)",a.def_pos+a.def_cont],["% Efectividad defensa",Math.round(a.def_pos/_dt*100)+"%"]);
   if(isSetter(p)){const at=a.arm_asist+a.arm_bien+a.arm_err;body.push(["Asistencias (armado)",a.arm_asist],["% Armado→punto",at>0?Math.round(a.arm_asist/at*100)+"%":"—"],["Errores de armado",a.arm_err]);}
-  doc.autoTable({startY:78,head:[["Indicador","Valor"]],body,styles:{fontSize:10},headStyles:{fillColor:[27,42,74]},theme:"grid",columnStyles:{0:{cellWidth:260}}});
+  doc.autoTable({startY:78,head:[["Indicador","Valor"]],body,styles:{fontSize:10,cellPadding:5},headStyles:{fillColor:[11,30,58],textColor:[255,255,255],fontStyle:"bold"},alternateRowStyles:{fillColor:[242,246,248]},theme:"grid",columnStyles:{0:{cellWidth:280},1:{halign:"center",fontStyle:"bold"}}});
+  // Totales por fundamento
+  const brk=playerBreakdown(a).map(r=>[r[0],r[1],r[2],r[3]===null?"—":Math.round(r[3]*100)+"%",r[4],r[5]===null?"—":Math.round(r[5]*100)+"%"]);
+  doc.autoTable({startY:doc.lastAutoTable.finalY+14,head:[["Fundamento","Total","Efectivos","% Efect.","Errores","% Error"]],body:brk,styles:{fontSize:9.5,cellPadding:4,halign:"center"},headStyles:{fillColor:[27,42,74],textColor:[255,255,255],fontStyle:"bold"},alternateRowStyles:{fillColor:[242,246,248]},theme:"grid",columnStyles:{0:{halign:"left",fontStyle:"bold"}}});
   let y=doc.lastAutoTable.finalY+16;[["ch-radar","Perfil por fundamento"],["ch-pbar","Desglose de acciones"]].forEach(([id,t],i)=>{const img=chartImg(id);if(!img)return;const x=i%2===0?40:W/2+10;doc.setFontSize(10);doc.setTextColor(80);doc.text(t,x,y);doc.addImage(img,"PNG",x,y+6,W/2-50,150);});y+=180;
   if(isSetter(p)){[["ch-armdist","Distribución armadora"],["ch-armconv","Conversión por zona"]].forEach(([id,t],i)=>{const img=chartImg(id);if(!img)return;const x=i%2===0?40:W/2+10;if(y>620){doc.addPage();y=40;}doc.setFontSize(10);doc.setTextColor(80);doc.text(t,x,y);doc.addImage(img,"PNG",x,y+6,W/2-50,150);});y+=170;}
+  // Trayectorias: aciertos y errores
+  const favPng=await svgToPng(buildPlayerCourtSVG(p,"favor"),VB.w,VB.h);
+  const conPng=await svgToPng(buildPlayerCourtSVG(p,"contra"),VB.w,VB.h);
+  if(favPng||conPng){doc.addPage();doc.setFillColor(11,30,58);doc.rect(0,0,W,44,"F");doc.setTextColor(255);doc.setFontSize(14);doc.text("Trayectorias — "+p.name,40,28);
+    const cw2=W/2-60, ch2=cw2*(VB.h/VB.w);
+    doc.setFontSize(11);doc.setTextColor(46,139,87);doc.text("Aciertos (dónde ganó el punto)",40,72);if(favPng)doc.addImage(favPng,"PNG",40,80,cw2,ch2);
+    doc.setTextColor(200,73,63);doc.text("Errores (dónde se perdió)",W/2+10,72);if(conPng)doc.addImage(conPng,"PNG",W/2+10,80,cw2,ch2);
+    doc.setTextColor(30);}
   const recos=buildPlayerInsights(p);
-  if(y>640){doc.addPage();y=48;}
-  doc.setFillColor(238,242,251);doc.rect(40,y,W-80,20,"F");doc.setFontSize(11);doc.setTextColor(27,42,74);doc.text("En qué enfocarse / qué mejorar",48,y+14);y+=30;
-  doc.setFontSize(9.5);doc.setTextColor(40);recos.forEach(r=>{const lines=doc.splitTextToSize("• "+r,W-96);if(y>780){doc.addPage();y=48;}doc.text(lines,48,y);y+=lines.length*13+2;});
+  doc.addPage();let ry=48;doc.setFillColor(238,242,251);doc.rect(40,ry,W-80,20,"F");doc.setFontSize(11);doc.setTextColor(27,42,74);doc.text("En qué enfocarse / qué mejorar",48,ry+14);ry+=30;
+  doc.setFontSize(9.5);doc.setTextColor(40);recos.forEach(r=>{const lines=doc.splitTextToSize("• "+r,W-96);if(ry>780){doc.addPage();ry=48;}doc.text(lines,48,ry);ry+=lines.length*13+2;});
 }
 function exportPdfPlayer(){if(typeof window.jspdf==="undefined"){alert("Abre con internet una vez.");return;}const p=players.find(x=>x.id==document.getElementById("an-player").value);if(!p)return;renderPlayerAnalysis();
-  setTimeout(()=>{const {jsPDF}=window.jspdf;const doc=new jsPDF("p","pt","a4");addPlayerPdfPage(doc,p,doc.internal.pageSize.getWidth());doc.save(`Informe_${p.name.replace(/\s+/g,"_")}.pdf`);},260);}
+  setTimeout(async()=>{const {jsPDF}=window.jspdf;const doc=new jsPDF("p","pt","a4");await addPlayerPdfPage(doc,p,doc.internal.pageSize.getWidth());doc.save(`Informe_${p.name.replace(/\s+/g,"_")}.pdf`);},260);}
 async function exportPdfPlayers(ids){
   if(typeof window.jspdf==="undefined"){alert("Abre con internet una vez para exportar a PDF.");return;}
   if(!ids.length){alert("Selecciona al menos una jugadora.");return;}
@@ -1321,7 +1370,7 @@ async function exportPdfPlayers(ids){
   const {jsPDF}=window.jspdf;const doc=new jsPDF("p","pt","a4");const W=doc.internal.pageSize.getWidth();
   for(let i=0;i<ids.length;i++){const p=players.find(x=>x.id===ids[i]);if(!p)continue;
     document.getElementById("an-player").value=ids[i];renderPlayerAnalysis();await new Promise(r=>setTimeout(r,260));
-    if(i>0)doc.addPage();addPlayerPdfPage(doc,p,W);}
+    if(i>0)doc.addPage();await addPlayerPdfPage(doc,p,W);}
   document.getElementById("an-player").value=prev;renderPlayerAnalysis();
   doc.save("SEVA_jugadoras.pdf");
 }
